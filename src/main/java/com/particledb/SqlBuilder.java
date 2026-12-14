@@ -92,7 +92,7 @@ public class SqlBuilder {
      *
      * <p>The index name, table ({@code schema.table} allowed) and column are
      * quoted identifiers. {@code indexType} and option names must be bare
-     * words ({@code [A-Za-z_][A-Za-z0-9_]*}); option values must be a String
+     * words ({@link #word(String, String)}); option values must be a String
      * (sent as an escaped literal), a finite Number or a Boolean.
      *
      * @param table     the table name
@@ -103,9 +103,7 @@ public class SqlBuilder {
      * @throws IllegalArgumentException for any other index type, option name or value
      */
     public static String vectorCreateIndex(String table, String column, String indexType, Map<String, Object> params) {
-        if (indexType == null || !BARE_WORD.matcher(indexType).matches()) {
-            throw new IllegalArgumentException("index type must be a bare word: " + indexType);
-        }
+        word(indexType, "the index type");
         String tableName = table == null ? null : table.substring(table.lastIndexOf('.') + 1);
         String indexName = "idx_" + tableName + "_" + column + "_" + indexType;
         StringBuilder sb = new StringBuilder();
@@ -117,19 +115,13 @@ public class SqlBuilder {
             // booleans bare), anything else is refused.
             StringJoiner joiner = new StringJoiner(", ");
             for (Map.Entry<String, Object> entry : params.entrySet()) {
-                String name = entry.getKey();
-                if (name == null || !BARE_WORD.matcher(name).matches()) {
-                    throw new IllegalArgumentException("index option name must be a bare word: " + name);
-                }
+                String name = word(entry.getKey(), "an index option name");
                 joiner.add(name + " = " + optionLiteral(name, entry.getValue()));
             }
             sb.append(" WITH (").append(joiner.toString()).append(")");
         }
         return sb.toString();
     }
-
-    private static final java.util.regex.Pattern BARE_WORD =
-            java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
     private static String optionLiteral(String name, Object v) {
         if (v instanceof String) {
@@ -417,10 +409,28 @@ public class SqlBuilder {
         if (input == null) {
             return "";
         }
+        // The server reads literals standard-conforming always, so doubling '
+        // is the complete escape (no E'' form). SQL text cannot carry NUL.
         if (input.indexOf('\0') >= 0) {
             throw new IllegalArgumentException("SQL string literal must not contain NUL (U+0000)");
         }
         return input.replace("'", "''");
+    }
+
+    /**
+     * A keyword-like name (index method, option name): a plain identifier
+     * ({@code [A-Za-z_][A-Za-z0-9_$]*}) or refused.
+     *
+     * @param name the name to check
+     * @param what what the name is, for the error message
+     * @return {@code name}
+     * @throws IllegalArgumentException for any other name
+     */
+    public static String word(String name, String what) {
+        if (name == null || !name.matches("[A-Za-z_][A-Za-z0-9_$]*")) {
+            throw new IllegalArgumentException(what + " must be a plain identifier, got \"" + name + "\"");
+        }
+        return name;
     }
 
     /**

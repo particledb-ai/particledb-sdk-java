@@ -57,6 +57,8 @@ import java.util.function.Consumer;
  *     .poolSize(8)
  *     .timeoutMs(10_000)
  *     .maxRetries(5)
+ *     .user("alice")          // used only if the server requires a login
+ *     .password("secret")     // SCRAM-SHA-256: never sent over the network
  *     .build();
  *
  * try (PdbWireClient db = new PdbWireClient(opts)) {
@@ -559,16 +561,27 @@ public class PdbWireClient implements AutoCloseable {
     }
 
     /**
-     * Bind one Java value with its natural JDBC setter: whole numbers as
-     * 64-bit integers, floating numbers as doubles, and BigDecimal / dates /
+     * Bind one Java value with its natural JDBC setter: a whole number with
+     * the setter of its own width ({@code Integer} setInt, an integer;
+     * {@code Long} setLong, a bigint; {@code Short}/{@code Byte} a smallint;
+     * {@code BigInteger} a numeric), as pgjdbc
+     * types them; floating numbers as doubles, and BigDecimal / dates /
      * times as themselves. Any other object binds as its {@code toString()}
      * text.
      */
     static void bindValue(PreparedStatement ps, int idx, Object v) throws SQLException {
         if (v == null) {
             ps.setNull(idx, Types.NULL);
-        } else if (v instanceof Integer || v instanceof Short || v instanceof Byte || v instanceof Long) {
-            ps.setLong(idx, ((Number) v).longValue());
+        } else if (v instanceof Integer) {
+            ps.setInt(idx, (Integer) v);
+        } else if (v instanceof Long) {
+            ps.setLong(idx, (Long) v);
+        } else if (v instanceof Short) {
+            ps.setShort(idx, (Short) v);
+        } else if (v instanceof Byte) {
+            ps.setByte(idx, (Byte) v);
+        } else if (v instanceof java.math.BigInteger) {
+            ps.setObject(idx, v);
         } else if (v instanceof Float || v instanceof Double) {
             ps.setDouble(idx, ((Number) v).doubleValue());
         } else if (v instanceof Boolean) {
@@ -753,7 +766,7 @@ public class PdbWireClient implements AutoCloseable {
             this.options = options;
             this.metrics = metrics;
             this.url = jdbcUrl(options);
-            this.props = new Properties();
+            this.props = driverProperties(options);
             this.slots = new Semaphore(options.getPoolSize(), true);
         }
 
@@ -769,6 +782,21 @@ public class PdbWireClient implements AutoCloseable {
             return "jdbc:particledb://" + host + ":" + options.getPort() + "/"
                     + "?connectTimeout=" + ct
                     + "&raiseExceptionOnSilentRollback=true";
+        }
+
+        /**
+         * The driver properties for {@code options}: {@code user} /
+         * {@code password} when set, and {@code allowCleartextPassword=true}
+         * only when the caller opted in. The login itself (SCRAM-SHA-256, the
+         * refusal of an old server, no credentials to a server that needs
+         * none) is the driver's.
+         */
+        static Properties driverProperties(ConnectionOptions options) {
+            Properties p = new Properties();
+            if (options.getUser() != null) p.setProperty("user", options.getUser());
+            if (options.getPassword() != null) p.setProperty("password", options.getPassword());
+            if (options.isAllowCleartextPassword()) p.setProperty("allowCleartextPassword", "true");
+            return p;
         }
 
         /** A connection, opening one if needed; a failed open is NOT retried. */
@@ -831,8 +859,18 @@ public class PdbWireClient implements AutoCloseable {
                     last.getCode(), last.getSqlState(), last);
         }
 
-        /** Return {@code c}; {@code discard} closes it instead of pooling it. */
+        /**
+         * Return {@code c}; {@code discard} closes it instead of pooling it.
+         * A connection still inside a transaction block (a {@code BEGIN} sent
+         * as SQL text through {@code execute} / {@code query} / {@code batch}
+         * or a prepared statement, open or failed) is rolled back first, and
+         * closed if that ROLLBACK does not succeed: the next borrower's
+         * statements must never run inside it.
+         */
         void release(Connection c, boolean discard) {
+            if (!discard && isOpen(c) && leftInTransaction(c)) {
+                discard = !rollbackQuietly(c);
+            }
             active.decrementAndGet();
             metrics.connectionsActive(-1);
             try {
@@ -891,6 +929,15 @@ public class PdbWireClient implements AutoCloseable {
             }
             total.decrementAndGet();
             metrics.connectionsClosed(reason);
+        }
+
+        /** {@code c}'s session holds a transaction block; unknown counts as yes. */
+        private static boolean leftInTransaction(Connection c) {
+            try {
+                return c.unwrap(org.particledb.PdbConnection.class).isInTransactionBlock();
+            } catch (SQLException | RuntimeException e) {
+                return true;
+            }
         }
 
         private static boolean isOpen(Connection c) {

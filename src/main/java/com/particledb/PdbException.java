@@ -24,6 +24,8 @@ public class PdbException extends RuntimeException {
 
     private final int code;
     private final String sqlState;
+    private final String detail;
+    private final String hint;
 
     /**
      * Constructs a PdbException with a message and error code.
@@ -66,6 +68,9 @@ public class PdbException extends RuntimeException {
         super(message, cause);
         this.code = code;
         this.sqlState = sqlState;
+        org.particledb.PdbServerError se = serverErrorOf(cause);
+        this.detail = se == null ? null : se.getDetail();
+        this.hint = se == null ? null : se.getHint();
     }
 
     /**
@@ -85,6 +90,32 @@ public class PdbException extends RuntimeException {
      */
     public String getSqlState() {
         return sqlState;
+    }
+
+    /**
+     * Returns the server's DETAIL for the error (PostgreSQL's DETAIL field,
+     * e.g. from {@code RAISE ... USING DETAIL = ...}), or {@code null} when
+     * it has none.
+     * @return detail or {@code null}
+     */
+    public String getDetail() {
+        return detail;
+    }
+
+    /**
+     * Returns the server's HINT for the error, or {@code null} when it has none.
+     * @return hint or {@code null}
+     */
+    public String getHint() {
+        return hint;
+    }
+
+    /** The driver's server error in {@code t}'s cause chain (a batch failure wraps it). */
+    private static org.particledb.PdbServerError serverErrorOf(Throwable t) {
+        for (int i = 0; t != null && i < 4; i++, t = t.getCause()) {
+            if (t instanceof org.particledb.PdbServerError) return (org.particledb.PdbServerError) t;
+        }
+        return null;
     }
 
     private static String sqlStateOf(Throwable t) {

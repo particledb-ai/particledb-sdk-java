@@ -14,3 +14,5 @@ Constraints:
   ("--pdb-port ... (default N)") unless `PDB_CONF_DEFAULT_PORT` is set; nothing
   here may hard-code a port.
 - A MISSING case in a results file is a failure, never a pass.
+
+- Usage telemetry: every ParticleDB server start in the scripts here passes `--no-telemetry` (the server reads no telemetry environment variable), so benchmark and test servers never report to the analytics property.

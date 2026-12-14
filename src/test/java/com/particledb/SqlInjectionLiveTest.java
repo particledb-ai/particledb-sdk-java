@@ -170,4 +170,31 @@ class SqlInjectionLiveTest {
         attempt("changefeed", () -> new ExtendedOps(db).createChangefeed("cf\"; " + DROP, VICTIM + "\"; " + DROP, v, v));
         attempt("retention", () -> new ExtendedOps(db).createRetentionPolicy("rp", VICTIM, "id\"; " + DROP, v));
     }
+
+    /**
+     * The quoting keeps ordinary names working: a schema-qualified table, and
+     * a mixed-case table reached by its exact (quoted) name, as in 1.1.3. A
+     * mixed-case name that differs from the stored one is not folded.
+     */
+    @Test
+    void quotedNamesStillReachTheirTables() {
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("id", 1L);
+        d.put("name", "a");
+        db.vector().insert("public." + VICTIM, d, "embedding", new float[]{1f, 0f, 0f});
+        assertEquals(1, db.vector().search("public." + VICTIM, "embedding", new float[]{1f, 0f, 0f}, 5, null).getRows().size());
+
+        dropQuietly("\"JinjMixed\"");
+        db.execute("CREATE TABLE \"JinjMixed\" (id BIGINT PRIMARY KEY, embedding VECTOR(3))");
+        try {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", 7L);
+            db.vector().insert("JinjMixed", m, "embedding", new float[]{0f, 1f, 0f});
+            assertEquals(1, db.vector().search("JinjMixed", "embedding", new float[]{0f, 1f, 0f}, 5, null).getRows().size());
+            org.junit.jupiter.api.Assertions.assertThrows(ParticleDBException.class,
+                    () -> db.vector().search("jinjmixed", "embedding", new float[]{0f, 1f, 0f}, 5, null));
+        } finally {
+            dropQuietly("\"JinjMixed\"");
+        }
+    }
 }

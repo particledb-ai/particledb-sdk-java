@@ -100,9 +100,17 @@ public final class PdbPreparedStatement implements AutoCloseable {
         return this;
     }
 
+    /** An {@code integer} (int4), as pgjdbc's {@code setInt}. */
     public PdbPreparedStatement setInt(int idx, int v) {
-        return put(idx, (long) v);
+        return put(idx, v);
     }
+
+    /** A {@code smallint} (int2), as pgjdbc's {@code setShort}. */
+    public PdbPreparedStatement setShort(int idx, short v) {
+        return put(idx, v);
+    }
+
+    /** A {@code bigint} (int8), as pgjdbc's {@code setLong}. */
 
     public PdbPreparedStatement setLong(int idx, long v) {
         return put(idx, v);
@@ -130,8 +138,9 @@ public final class PdbPreparedStatement implements AutoCloseable {
 
     /**
      * Bind all parameters from a positional argument list. Each value binds
-     * with its natural type: Integer/Short/Byte/Long as a 64-bit integer,
-     * Float/Double as a double, Boolean, byte[], String, BigDecimal and
+     * with its natural type: an integer of its own width (Integer integer,
+     * Long bigint, Short/Byte smallint, BigInteger numeric), Float/Double
+     * as a double, Boolean, byte[], String, BigDecimal and
      * date/time values as themselves, null as SQL NULL, anything else as its
      * {@code toString()} text.
      */

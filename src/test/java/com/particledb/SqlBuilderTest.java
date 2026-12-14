@@ -118,6 +118,33 @@ class SqlBuilderTest {
         );
     }
 
+    /**
+     * A string index option used to be wrapped in '...' without doubling ',
+     * so  x'); DROP TABLE t; --  ended the literal and ran as SQL; the index
+     * type and option names went into the statement as given.
+     */
+    @Test
+    void testVectorCreateIndexQuotesStringOptions() {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("opclass", "x'); DROP TABLE t; --");
+        String sql = SqlBuilder.vectorCreateIndex("docs", "vec", "hnsw", params);
+        assertEquals("CREATE INDEX \"idx_docs_vec_hnsw\" ON \"docs\" USING hnsw (\"vec\") WITH (opclass = 'x''); DROP TABLE t; --')", sql);
+        assertThrows(IllegalArgumentException.class,
+                () -> SqlBuilder.vectorCreateIndex("docs", "vec", "hnsw (vec); DROP TABLE t; --", null));
+        Map<String, Object> badName = new LinkedHashMap<>();
+        badName.put("m = 1); DROP TABLE t; --", 1);
+        assertThrows(IllegalArgumentException.class,
+                () -> SqlBuilder.vectorCreateIndex("docs", "vec", "hnsw", badName));
+        assertThrows(IllegalArgumentException.class, () -> SqlBuilder.escapeSql("a\u0000b"));
+    }
+
+    /** A classify label was put inside '...' JSON-escaped only, so a ' ended the literal. */
+    @Test
+    void testClassifyLabelsStayInsideTheLiteral() {
+        String sql = SqlBuilder.classify("t", java.util.Arrays.asList("x' || current_user || 'y", "a\\b\"c"));
+        assertEquals("SELECT AI_CLASSIFY('t', '[\"x'' || current_user || ''y\",\"a\\\\b\\\"c\"]') AS label", sql);
+    }
+
     @Test
     void testVectorCreateIndexSqlNoParams() {
         String sql = SqlBuilder.vectorCreateIndex("docs", "vec", "ivfflat", null);

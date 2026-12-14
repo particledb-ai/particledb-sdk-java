@@ -46,8 +46,30 @@ final class LiveServer implements AutoCloseable {
         return v;
     }
 
-    /** Start a server from {@code PDB_BIN} (caller has checked {@link #binary()}). */
+    /**
+     * Start a server from {@code PDB_BIN} (caller has checked {@link #binary()}).
+     * The free ports are probed and then released before the server binds
+     * them, so another process on the machine can take one in between; the
+     * server then refuses to start ("Address already in use"). That race is
+     * retried with fresh ports, up to three attempts; any other startup
+     * failure is reported at once.
+     */
     static LiveServer start() throws IOException, InterruptedException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return startOnce();
+            } catch (PortRaceException e) {
+                if (attempt == 3) throw new IllegalStateException(e.getMessage(), e);
+            }
+        }
+    }
+
+    /** The server lost a port it was given to another process. */
+    private static final class PortRaceException extends IOException {
+        PortRaceException(String message) { super(message); }
+    }
+
+    private static LiveServer startOnce() throws IOException, InterruptedException {
         String bin = binary();
         if (bin == null) throw new IllegalStateException("PDB_BIN not set");
         int pdb = freePort();
@@ -64,7 +86,7 @@ final class LiveServer implements AutoCloseable {
             w.write("metrics_port = " + freePort() + "\n");
             w.write("health_port = " + freePort() + "\n");
         }
-        List<String> cmd = new ArrayList<>(Arrays.asList(bin, "start", "--no-auth",
+        List<String> cmd = new ArrayList<>(Arrays.asList(bin, "start", "--no-telemetry", "--no-auth",
                 "--config", config.getAbsolutePath(), "--data-dir", dir.getAbsolutePath()));
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.redirectErrorStream(true);
@@ -73,8 +95,12 @@ final class LiveServer implements AutoCloseable {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (System.nanoTime() < deadline) {
             if (!p.isAlive()) {
-                throw new IllegalStateException("server exited during startup; see "
-                        + new File(dir, "server.log"));
+                File log = new File(dir, "server.log");
+                String text = new String(Files.readAllBytes(log.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                if (text.contains("Address already in use")) {
+                    throw new PortRaceException("server lost a port to another process; see " + log);
+                }
+                throw new IllegalStateException("server exited during startup; see " + log);
             }
             try (Socket s = new Socket("127.0.0.1", pdb)) {
                 LiveServer srv = new LiveServer(p, pdb, dir);

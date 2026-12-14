@@ -103,4 +103,21 @@ class SqlInjectionTest {
         assertFalse(SqlBuilder.labelsJson(Arrays.asList("\u0001")).contains("\u0001"));
         assertTrue(SqlBuilder.labelsJson(Arrays.asList("\u0001")).contains("\\u0001"));
     }
+
+    /**
+     * Pins the published 1.1.3 semantics carried into 1.2.0: a name is quoted
+     * as given, so it is case-sensitive. {@code "Docs"} names a table created
+     * as {@code "Docs"}, not one created unquoted as {@code Docs} (stored
+     * {@code docs}). 1.1.2 and earlier spliced the
+     * name unquoted, so it folded to lower case.
+     */
+    @Test
+    void mixedCaseNamesAreQuotedAsGiven() {
+        assertEquals("\"Public\".\"Docs\"", SqlBuilder.quoteQualified("Public.Docs"));
+        String sql = SqlBuilder.vectorSearch("Docs", "Emb", new float[]{1f}, 1, null, null);
+        assertEquals("SELECT *, L2_DISTANCE(\"Emb\", VECTOR('[1.0]')) AS __distance FROM \"Docs\" "
+                + "ORDER BY __distance LIMIT 1", sql);
+        assertEquals("CREATE INDEX \"idx_Docs_Emb_hnsw\" ON \"s\".\"Docs\" USING hnsw (\"Emb\")",
+                SqlBuilder.vectorCreateIndex("s.Docs", "Emb", "hnsw", null));
+    }
 }

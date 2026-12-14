@@ -38,6 +38,9 @@ public final class ConnectionOptions {
     private final int poolSize;
     private final long timeoutMs;
     private final int maxRetries;
+    private final String user;
+    private final String password;
+    private final boolean allowCleartextPassword;
 
     private ConnectionOptions(Builder b) {
         this.host = b.host;
@@ -45,6 +48,9 @@ public final class ConnectionOptions {
         this.poolSize = b.poolSize;
         this.timeoutMs = b.timeoutMs;
         this.maxRetries = b.maxRetries;
+        this.user = b.user;
+        this.password = b.password;
+        this.allowCleartextPassword = b.allowCleartextPassword;
     }
 
     /** Server hostname or IP address. */
@@ -61,6 +67,15 @@ public final class ConnectionOptions {
 
     /** Maximum retries of a failure to OPEN a connection; a request already being sent is never retried. */
     public int getMaxRetries() { return maxRetries; }
+
+    /** Role to log in as, or {@code null} (see {@link Builder#user}). */
+    public String getUser() { return user; }
+
+    /** Password for {@link #getUser()}, or {@code null}. */
+    public String getPassword() { return password; }
+
+    /** Whether the legacy cleartext login is allowed (see {@link Builder#allowCleartextPassword}). */
+    public boolean isAllowCleartextPassword() { return allowCleartextPassword; }
 
     /** Start building a new {@link ConnectionOptions}. */
     public static Builder builder() {
@@ -79,6 +94,9 @@ public final class ConnectionOptions {
                 + ", poolSize=" + poolSize
                 + ", timeoutMs=" + timeoutMs
                 + ", maxRetries=" + maxRetries
+                + ", user=" + (user == null ? "null" : "'" + user + "'")
+                + ", password=" + (password == null ? "null" : "<redacted>")
+                + ", allowCleartextPassword=" + allowCleartextPassword
                 + '}';
     }
 
@@ -94,8 +112,42 @@ public final class ConnectionOptions {
         private int poolSize = DEFAULT_POOL_SIZE;
         private long timeoutMs = DEFAULT_TIMEOUT_MS;
         private int maxRetries = DEFAULT_MAX_RETRIES;
+        private String user;
+        private String password;
+        private boolean allowCleartextPassword;
 
         private Builder() {}
+
+        /**
+         * Role to log in as. Used only when the server requires a login: the
+         * driver then logs in with SCRAM-SHA-256 and the password never
+         * crosses the network. A server started with {@code --no-auth} is sent
+         * no credentials. Default: none (a server that requires a login then
+         * refuses the connect with SQLSTATE 28000).
+         */
+        public Builder user(String user) {
+            this.user = user;
+            return this;
+        }
+
+        /** Password for {@link #user}. Default: none (the empty password). */
+        public Builder password(String password) {
+            this.password = password;
+            return this;
+        }
+
+        /**
+         * Opt in to the LEGACY cleartext login frame, which carries the
+         * password itself, for a server that requires a login but predates
+         * native SCRAM. Off by default: such a server is refused with SQLSTATE
+         * 28000 ("server predates native SCRAM"). It is never used against a
+         * server that offers SCRAM. Only turn it on for a trusted network or
+         * with TLS.
+         */
+        public Builder allowCleartextPassword(boolean allow) {
+            this.allowCleartextPassword = allow;
+            return this;
+        }
 
         /**
          * Server hostname or IP.  Default: {@code "localhost"}.

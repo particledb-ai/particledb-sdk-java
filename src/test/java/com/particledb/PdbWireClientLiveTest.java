@@ -236,6 +236,34 @@ class PdbWireClientLiveTest {
     }
 
     @Test
+    void rawBeginLeftOpenIsRolledBackBeforeTheConnectionIsReused() throws Exception {
+        // Pool of one: each call reuses the connection. A block left open by
+        // SQL text would capture the next autocommit INSERTs (never committed).
+        drop("lv_left");
+        db.execute("CREATE TABLE lv_left (id INT PRIMARY KEY)");
+        try (PdbWireClient one = new PdbWireClient(server.options().poolSize(1).build())) {
+            List<Runnable> leave = List.of(
+                    () -> one.execute("BEGIN"),
+                    () -> one.query("SELECT 1; BEGIN"),
+                    () -> one.batch("BEGIN", "SELECT 1"),
+                    () -> {
+                        try (PdbPreparedStatement ps = one.prepareStatement("START TRANSACTION")) {
+                            ps.executeUpdate();
+                        }
+                    });
+            long id = 0;
+            for (Runnable r : leave) {
+                r.run();
+                id++;
+                assertEquals(1L, one.execute("INSERT INTO lv_left VALUES ($1)", id));
+                // Seen by another session: the INSERT committed on its own.
+                assertEquals(id, ((Number) db.query("SELECT count(*) AS n FROM lv_left").get(0).get("n")).longValue());
+            }
+        }
+        drop("lv_left");
+    }
+
+    @Test
     void pingHealthAndPoolBound() throws Exception {
         assertTrue(db.ping());
         try (PdbWireClient two = new PdbWireClient(server.options().poolSize(2).build())) {

@@ -21,6 +21,9 @@
 # listeners use a separate free block when the native port is available but
 # an adjacent port is busy. Restart reuses every recorded listener port.
 set -euo pipefail
+# Servers this script starts must never report usage telemetry, so every
+# server start below passes --no-telemetry (the server reads no telemetry
+# environment variable).
 
 cmd=${1:?usage: server.sh start|kill9|restart|stop|env STATE_DIR ...}
 STATE=${2:?STATE_DIR required}
@@ -59,7 +62,7 @@ launch() {
   # a zero-option client derives exactly that path, so the default connect is
   # the one under test. Port uniqueness keeps concurrent runs apart.
   # shellcheck disable=SC2086
-  "$PDB_CONF_BIN" start --no-auth --no-console --pg-unix-socket "" $margs --data-dir "$STATE/data" \
+  "$PDB_CONF_BIN" start --no-telemetry --no-auth --no-console --pg-unix-socket "" $margs --data-dir "$STATE/data" \
     --pdb-addr 127.0.0.1:$P --pg-addr 127.0.0.1:$PDB_CONF_PG_PORT --redis-addr 127.0.0.1:$PDB_CONF_RESP_PORT \
     --grpc-addr 127.0.0.1:$PDB_CONF_GRPC_PORT --http-addr 127.0.0.1:$PDB_CONF_HTTP_PORT --metrics-port $PDB_CONF_METRICS_PORT \
     --health-port $PDB_CONF_HEALTH_PORT --mysql-addr 127.0.0.1:$PDB_CONF_MYSQL_PORT >> "$STATE/server.log" 2>&1 &
